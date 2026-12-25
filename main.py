@@ -67,10 +67,10 @@ ADD_GAIN_SCALE = 0.0    # add stake multiplier per unit gain above 1
 SCORE_MODE = 0          # 0 vel*buyers, 1 vel*rq, 2 buyers, 3 vel^2*buyers
 HARVEST3 = 0.0          # third harvest gain, 0 = off
 FRESH_MAX = 0           # entry only if last trade within N slots, 0 = off
-TRADES_MIN = 60         # entry only after N trades seen on the mint
+TRADES_MIN = 65         # entry only after N trades seen on the mint
 VEL_STAKE_SCALE = 0.0   # entry stake multiplier per unit velocity above VEL_MIN
 SELL_PRESSURE = 0.0     # exit if sell_vol > N * buy_vol while held, 0 = off
-BUYER_RATE_MIN = 14.0   # distinct buyers per 100 slots of age, 0 = off
+BUYER_RATE_MIN = 16.0   # distinct buyers per 100 slots of age, 0 = off
 WHALE_MAX = 0.0         # max single-buy share of buy volume, 0 = off
 RQ_PER_BUYER_MAX = 0.0  # SOL reserve per distinct buyer cap, 0 = off
 SELL_CHUNK_BPS = 82     # sell chunks sized off real reserve
