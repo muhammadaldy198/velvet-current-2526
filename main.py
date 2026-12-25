@@ -40,7 +40,7 @@ STAKE_MAX_FRAC = 0.03  # of equity, per order
 CONC_MAX_FRAC = 0.28    # of equity, per coin all-in
 ADDS_MAX = 12
 ADD_GAP = 5             # slots between adds
-ADD_DIP = 0.99         # add when price <= this * running peak
+ADD_DIP = 0.995        # add when price <= this * running peak
 ADD_GAIN_MIN = 1.05     # and position gain still at least this
 
 # Exits.
@@ -71,6 +71,8 @@ TRADES_MIN = 60         # entry only after N trades seen on the mint
 VEL_STAKE_SCALE = 0.0   # entry stake multiplier per unit velocity above VEL_MIN
 SELL_PRESSURE = 0.0     # exit if sell_vol > N * buy_vol while held, 0 = off
 BUYER_RATE_MIN = 14.0   # distinct buyers per 100 slots of age, 0 = off
+WHALE_MAX = 0.0         # max single-buy share of buy volume, 0 = off
+RQ_PER_BUYER_MAX = 0.0  # SOL reserve per distinct buyer cap, 0 = off
 SELL_CHUNK_BPS = 82     # sell chunks sized off real reserve
 PENDING_TIMEOUT = 14    # slots before we treat an order as dead
 SLIPPAGE_BPS = 2500
@@ -78,7 +80,7 @@ SLIPPAGE_BPS = 2500
 
 class Coin:
     __slots__ = (
-        "created", "buyers", "buy_vol", "sell_vol", "hist", "last_trade", "trades",
+        "created", "buyers", "buy_vol", "sell_vol", "hist", "last_trade", "trades", "max_buy",
         "entry_slot", "peak_price", "adds", "last_add", "harvested",
         "exit_slot", "pending_buy_slot", "pending_sell_slot",
         "creator", "creator_sold",
@@ -92,6 +94,7 @@ class Coin:
         self.hist = []            # (slot, real_quote_lamports), sparse
         self.last_trade = created
         self.trades = 0
+        self.max_buy = 0
         self.entry_slot = None
         self.peak_price = 0.0
         self.adds = 0
@@ -152,6 +155,8 @@ def observe(state, batch):
             amount = int(e.get("quote_amount") or e.get("sol_amount") or 0)
             if e.get("is_buy"):
                 coin.buy_vol += amount
+                if amount > coin.max_buy:
+                    coin.max_buy = amount
                 user = e.get("user")
                 if user:
                     coin.buyers.add(user)
@@ -353,6 +358,10 @@ def on_batch(state, batch):
             else:
                 score = vel * len(coin.buyers)
             if BUYER_RATE_MIN > 0 and len(coin.buyers) * 100.0 / max(age, 1) < BUYER_RATE_MIN:
+                continue
+            if WHALE_MAX > 0 and coin.max_buy > WHALE_MAX * max(coin.buy_vol, 1):
+                continue
+            if RQ_PER_BUYER_MAX > 0 and rq / max(len(coin.buyers), 1) > RQ_PER_BUYER_MAX:
                 continue
             cands.append((-score, mint, vel))
         cands.sort()
