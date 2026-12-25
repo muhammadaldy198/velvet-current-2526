@@ -38,7 +38,7 @@ BUYVOL_MIN = 1.2        # SOL of buys seen
 STAKE_BPS = 88          # of real reserve, under the 100bps aggregate cap
 STAKE_MAX_FRAC = 0.03  # of equity, per order
 CONC_MAX_FRAC = 0.32    # of equity, per coin all-in
-ADDS_MAX = 12
+ADDS_MAX = 13
 ADD_GAP = 5             # slots between adds
 ADD_DIP = 0.995        # add when price <= this * running peak
 ADD_GAIN_MIN = 1.05     # and position gain still at least this
