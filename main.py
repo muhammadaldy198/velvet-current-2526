@@ -46,7 +46,7 @@ ADD_GAIN_MIN = 1.05     # and position gain still at least this
 # Exits.
 HARVEST1 = 2.5          # sell HARVEST_FRAC of tokens at this gain
 HARVEST2 = 3.5         # and again at this gain
-HARVEST_FRAC = 0.4
+HARVEST_FRAC = 0.35
 TRAIL_ARM = 1.30        # trailing stop arms above this peak gain
 TRAIL = 0.8            # exit when price < TRAIL * peak price
 STOP = 0.92            # hard stop on gain
@@ -68,6 +68,9 @@ SCORE_MODE = 0          # 0 vel*buyers, 1 vel*rq, 2 buyers, 3 vel^2*buyers
 HARVEST3 = 0.0          # third harvest gain, 0 = off
 FRESH_MAX = 0           # entry only if last trade within N slots, 0 = off
 TRADES_MIN = 60         # entry only after N trades seen on the mint
+VEL_STAKE_SCALE = 0.0   # entry stake multiplier per unit velocity above VEL_MIN
+SELL_PRESSURE = 0.0     # exit if sell_vol > N * buy_vol while held, 0 = off
+BUYER_RATE_MIN = 14.0   # distinct buyers per 100 slots of age, 0 = off
 SELL_CHUNK_BPS = 82     # sell chunks sized off real reserve
 PENDING_TIMEOUT = 14    # slots before we treat an order as dead
 SLIPPAGE_BPS = 2500
@@ -234,7 +237,8 @@ def on_batch(state, batch):
         silent = slot - coin.last_trade
         sell_frac = 0.0
         if flattened or gain < STOP or held > HOLD_MAX or silent > SILENCE_MAX \
-                or (CREATOR_VETO and coin.creator_sold):
+                or (CREATOR_VETO and coin.creator_sold) \
+                or (SELL_PRESSURE > 0 and coin.sell_vol > SELL_PRESSURE * max(coin.buy_vol, 1)):
             sell_frac = 1.0
         elif coin.peak_price > 0 and gain > TRAIL_ARM and price < TRAIL * coin.peak_price:
             sell_frac = 1.0
@@ -348,15 +352,18 @@ def on_batch(state, batch):
                 score = vel * vel * len(coin.buyers)
             else:
                 score = vel * len(coin.buyers)
-            cands.append((-score, mint))
+            if BUYER_RATE_MIN > 0 and len(coin.buyers) * 100.0 / max(age, 1) < BUYER_RATE_MIN:
+                continue
+            cands.append((-score, mint, vel))
         cands.sort()
-        for _neg, mint in cands:
+        for _neg, mint, vel in cands:
             if seats <= 0 or len(orders) >= max_orders:
                 break
             coin = coins[mint]
             curve = state.curves[mint]
             amount = int(curve.real_quote_reserves * STAKE_BPS / 10000)
-            amount = min(amount, int(STAKE_MAX_FRAC * equity), state.max_buy_lamports(mint))
+            cap = STAKE_MAX_FRAC * (1.0 + VEL_STAKE_SCALE * max(vel - VEL_MIN, 0.0))
+            amount = min(amount, int(cap * equity), state.max_buy_lamports(mint))
             if amount < SOL // 100 or free < amount + tx:
                 continue
             orders.append({"side": "buy", "mint": mint, "quote_lamports": amount,
