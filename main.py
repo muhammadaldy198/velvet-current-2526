@@ -58,6 +58,16 @@ COOLDOWN = 200          # slots before re-entering an exited mint
 BRAKE_NO_ENTRY = 0.74   # equity / peak equity: stop opening
 BRAKE_FLATTEN = 0.66    # equity / peak equity: sell everything
 
+SHELF_RQ_MAX = 0.0      # graduation-shelf second class, 0 = off
+SHELF_BUYERS = 40
+SHELF_VEL = 1.4
+ACCEL_MIN = 0.0         # reserve growth over 60 slots, 0 = off
+CREATOR_VETO = 0        # 1 = block entry / exit when creator sells
+ADD_GAIN_SCALE = 0.0    # add stake multiplier per unit gain above 1
+SCORE_MODE = 0          # 0 vel*buyers, 1 vel*rq, 2 buyers, 3 vel^2*buyers
+HARVEST3 = 0.0          # third harvest gain, 0 = off
+FRESH_MAX = 0           # entry only if last trade within N slots, 0 = off
+TRADES_MIN = 60         # entry only after N trades seen on the mint
 SELL_CHUNK_BPS = 82     # sell chunks sized off real reserve
 PENDING_TIMEOUT = 14    # slots before we treat an order as dead
 SLIPPAGE_BPS = 2500
@@ -65,9 +75,10 @@ SLIPPAGE_BPS = 2500
 
 class Coin:
     __slots__ = (
-        "created", "buyers", "buy_vol", "sell_vol", "hist", "last_trade",
+        "created", "buyers", "buy_vol", "sell_vol", "hist", "last_trade", "trades",
         "entry_slot", "peak_price", "adds", "last_add", "harvested",
         "exit_slot", "pending_buy_slot", "pending_sell_slot",
+        "creator", "creator_sold",
     )
 
     def __init__(self, created):
@@ -77,6 +88,7 @@ class Coin:
         self.sell_vol = 0
         self.hist = []            # (slot, real_quote_lamports), sparse
         self.last_trade = created
+        self.trades = 0
         self.entry_slot = None
         self.peak_price = 0.0
         self.adds = 0
@@ -85,6 +97,8 @@ class Coin:
         self.exit_slot = -10**9
         self.pending_buy_slot = None
         self.pending_sell_slot = None
+        self.creator = None
+        self.creator_sold = False
 
 
 coins = {}
@@ -128,8 +142,10 @@ def observe(state, batch):
             coins[mint] = coin
         if e["event"] == "CreateEvent" and coin.created is None:
             coin.created = e["slot"]
+            coin.creator = e.get("creator") or e.get("user")
         if e["event"] == "TradeEvent":
             coin.last_trade = e["slot"]
+            coin.trades += 1
             amount = int(e.get("quote_amount") or e.get("sol_amount") or 0)
             if e.get("is_buy"):
                 coin.buy_vol += amount
@@ -138,6 +154,8 @@ def observe(state, batch):
                     coin.buyers.add(user)
             else:
                 coin.sell_vol += amount
+                if coin.creator and e.get("user") == coin.creator:
+                    coin.creator_sold = True
             rq = int(e.get("real_quote_reserves") or 0)
             if not coin.hist or slot - coin.hist[-1][0] >= 8:
                 coin.hist.append((slot, rq))
@@ -215,7 +233,8 @@ def on_batch(state, batch):
         held = slot - (coin.entry_slot if coin.entry_slot is not None else slot)
         silent = slot - coin.last_trade
         sell_frac = 0.0
-        if flattened or gain < STOP or held > HOLD_MAX or silent > SILENCE_MAX:
+        if flattened or gain < STOP or held > HOLD_MAX or silent > SILENCE_MAX \
+                or (CREATOR_VETO and coin.creator_sold):
             sell_frac = 1.0
         elif coin.peak_price > 0 and gain > TRAIL_ARM and price < TRAIL * coin.peak_price:
             sell_frac = 1.0
@@ -223,6 +242,8 @@ def on_batch(state, batch):
             sell_frac = HARVEST_FRAC
             coin.harvested = 1
         elif coin.harvested == 1 and gain >= HARVEST2:
+            sell_frac = HARVEST_FRAC
+        elif HARVEST3 > 0 and coin.harvested == 2 and gain >= HARVEST3:
             sell_frac = HARVEST_FRAC
             coin.harvested = 2
         if sell_frac > 0:
@@ -263,7 +284,8 @@ def on_batch(state, batch):
         if coin.peak_price <= 0 or price > ADD_DIP * coin.peak_price or gain < ADD_GAIN_MIN:
             continue
         amount = int(curve.real_quote_reserves * STAKE_BPS / 10000)
-        amount = min(amount, int(STAKE_MAX_FRAC * equity), state.max_buy_lamports(mint))
+        cap_frac = STAKE_MAX_FRAC * (1.0 + ADD_GAIN_SCALE * max(gain - 1.0, 0.0))
+        amount = min(amount, int(cap_frac * equity), state.max_buy_lamports(mint))
         if amount < SOL // 100 or free < amount + tx:
             continue
         orders.append({"side": "buy", "mint": mint, "quote_lamports": amount,
@@ -279,20 +301,30 @@ def on_batch(state, batch):
         for mint, coin in coins.items():
             if mint in state.positions or coin.created is None:
                 continue
+            if CREATOR_VETO and coin.creator_sold:
+                continue
+            if FRESH_MAX and slot - coin.last_trade > FRESH_MAX:
+                continue
+            if coin.trades < TRADES_MIN:
+                continue
             if coin.pending_buy_slot is not None:
                 continue
             age = slot - coin.created
             if age < AGE_MIN or age > AGE_MAX:
-                continue
+                if not (SHELF_RQ_MAX > 0 and AGE_MAX < age <= 900):
+                    continue
             if slot - coin.exit_slot < COOLDOWN:
                 continue
             curve = state.curves.get(mint)
             if curve is None or curve.complete:
                 continue
             rq = curve.real_quote_reserves / SOL
-            if rq < RQ_MIN or rq > RQ_MAX:
+            shelf = SHELF_RQ_MAX > RQ_MAX and RQ_MAX < rq <= SHELF_RQ_MAX
+            if rq < RQ_MIN or (rq > RQ_MAX and not shelf):
                 continue
-            if len(coin.buyers) < BUYERS_MIN or coin.buy_vol < BUYVOL_MIN * SOL:
+            if len(coin.buyers) < (SHELF_BUYERS if shelf else BUYERS_MIN):
+                continue
+            if coin.buy_vol < BUYVOL_MIN * SOL:
                 continue
             if coin.buy_vol < RATIO_MIN * max(coin.sell_vol, 1):
                 continue
@@ -300,9 +332,22 @@ def on_batch(state, batch):
             if old is None or old <= 0:
                 continue
             vel = curve.real_quote_reserves / old
-            if vel < VEL_MIN:
+            if vel < (SHELF_VEL if shelf else VEL_MIN):
                 continue
-            score = vel * len(coin.buyers)
+            if ACCEL_MIN > 0:
+                recent = rq_then(coin, slot - 60)
+                if recent is None or recent <= 0:
+                    continue
+                if curve.real_quote_reserves / recent < ACCEL_MIN:
+                    continue
+            if SCORE_MODE == 1:
+                score = vel * rq
+            elif SCORE_MODE == 2:
+                score = float(len(coin.buyers))
+            elif SCORE_MODE == 3:
+                score = vel * vel * len(coin.buyers)
+            else:
+                score = vel * len(coin.buyers)
             cands.append((-score, mint))
         cands.sort()
         for _neg, mint in cands:
