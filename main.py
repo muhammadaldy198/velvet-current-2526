@@ -27,7 +27,7 @@ SOL = makefun_bot.LAMPORTS_PER_SOL
 AGE_MIN = 40            # slots since create before we even look
 AGE_MAX = 450           # older than this the crowd moment has passed
 RQ_MIN = 3.5            # real quote reserve, SOL
-RQ_MAX = 40.0
+RQ_MAX = 39.0
 BUYERS_MIN = 25         # distinct buyer wallets seen
 RATIO_MIN = 1.05        # buy volume / sell volume so far
 VEL_SLOTS = 250         # reserve velocity lookback
@@ -36,7 +36,7 @@ BUYVOL_MIN = 1.2        # SOL of buys seen
 
 # Sizing and adds.
 STAKE_BPS = 88          # of real reserve, under the 100bps aggregate cap
-STAKE_MAX_FRAC = 0.03  # of equity, per order
+STAKE_MAX_FRAC = 0.032  # of equity, per order
 CONC_MAX_FRAC = 0.34    # of equity, per coin all-in
 ADDS_MAX = 13
 ADD_GAP = 5             # slots between adds
@@ -46,7 +46,7 @@ ADD_GAIN_MIN = 1.03     # and position gain still at least this
 # Exits.
 HARVEST1 = 2.5          # sell HARVEST_FRAC of tokens at this gain
 HARVEST2 = 3.5         # and again at this gain
-HARVEST_FRAC = 0.30
+HARVEST_FRAC = 0.27
 TRAIL_ARM = 1.30        # trailing stop arms above this peak gain
 TRAIL = 0.8            # exit when price < TRAIL * peak price
 STOP = 0.92            # hard stop on gain
