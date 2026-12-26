@@ -46,7 +46,7 @@ ADD_GAIN_MIN = 1.03     # and position gain still at least this
 # Exits.
 HARVEST1 = 2.5          # sell HARVEST_FRAC of tokens at this gain
 HARVEST2 = 3.5         # and again at this gain
-HARVEST_FRAC = 0.27
+HARVEST_FRAC = 0.15
 TRAIL_ARM = 1.30        # trailing stop arms above this peak gain
 TRAIL = 0.8            # exit when price < TRAIL * peak price
 STOP = 0.92            # hard stop on gain
@@ -73,7 +73,7 @@ SELL_PRESSURE = 0.0     # exit if sell_vol > N * buy_vol while held, 0 = off
 BUYER_RATE_MIN = 16.0   # distinct buyers per 100 slots of age, 0 = off
 WHALE_MAX = 0.0         # max single-buy share of buy volume, 0 = off
 RQ_PER_BUYER_MAX = 0.0  # SOL reserve per distinct buyer cap, 0 = off
-SELL_CHUNK_BPS = 82     # sell chunks sized off real reserve
+SELL_CHUNK_BPS = 92     # sell chunks sized off real reserve
 PENDING_TIMEOUT = 14    # slots before we treat an order as dead
 SLIPPAGE_BPS = 2500
 
